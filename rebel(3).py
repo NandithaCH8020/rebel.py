@@ -7,7 +7,9 @@ import json
 import pandas as pd
 from datetime import datetime
 
-# ================= CONFIG =================
+# ==================================================
+# CONFIGURATION
+# ==================================================
 
 st.set_page_config(
     page_title="Personalised Learning System",
@@ -17,66 +19,45 @@ st.set_page_config(
 
 DB = "learning.db"
 
-# ================= DESIGN =================
+
+# ==================================================
+# DESIGN
+# ==================================================
 
 st.markdown("""
 <style>
-.stTextInput input::placeholder,
-.stTextArea textarea::placeholder {
-    color: #64748B !important;
-    opacity: 1 !important;
+.stApp {
+    background: #F4F7FC;
 }
-
-div[data-baseweb="select"] *,
-ul[data-baseweb="menu"] *,
-li[role="option"] {
-    color: #142B4A !important;
-}
-
-.stCaption,
-[data-testid="stCaptionContainer"] p,
-small {
-    color: #475569 !important;
-}
-
-[data-testid="stWidgetLabel"] p {
-    color: #142B4A !important;
-    font-weight: 600 !important;
-}
-
-[data-testid="stDataFrame"] {
-    background-color: #FFFFFF !important;
-}
-
-.stProgress > div > div > div {
-    background-color: #1769AA !important;
-}
-
-[data-testid="stAlert"] p {
-    color: #142B4A !important;
-}
-
-section[data-testid="stSidebar"] button {
-    background-color: #1769AA !important;
-    color: #FFFFFF !important;
-}
-
 .main-title {
     font-size: 30px;
-    font-weight: 700;
+    font-weight: 750;
     color: #142B4A;
 }
-
 .subtitle {
-    font-size: 17px;
     color: #64748B;
-    margin-bottom: 20px;
+    font-size: 16px;
+}
+section[data-testid="stSidebar"] {
+    background: #EAF1FA;
+}
+.stButton button {
+    border-radius: 9px;
+    font-weight: 600;
+}
+[data-testid="stMetric"] {
+    background: white;
+    padding: 16px;
+    border-radius: 12px;
+    border: 1px solid #DCE5F0;
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ================= DATABASE =================
+# ==================================================
+# DATABASE
+# ==================================================
 
 def connect():
     return sqlite3.connect(DB)
@@ -87,7 +68,6 @@ def initialise():
     conn = connect()
     c = conn.cursor()
 
-    # USERS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS users(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,7 +80,6 @@ def initialise():
     )
     """)
 
-    # SUBJECTS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS subjects(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -111,7 +90,6 @@ def initialise():
     )
     """)
 
-    # QUESTIONS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS questions(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -125,12 +103,10 @@ def initialise():
         option_d TEXT,
         answer TEXT,
         explanation TEXT,
-        difficulty INTEGER,
-        FOREIGN KEY(subject_id) REFERENCES subjects(id)
+        difficulty INTEGER
     )
     """)
 
-    # RESULTS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS results(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -144,12 +120,10 @@ def initialise():
     )
     """)
 
-    # ================= DATABASE MIGRATION =================
-
-    result_columns = {
-        row[1] for row in c.execute(
-            "PRAGMA table_info(results)"
-        ).fetchall()
+    # DATABASE MIGRATION
+    old_columns = {
+        row[1] for row in
+        c.execute("PRAGMA table_info(results)").fetchall()
     }
 
     required_columns = {
@@ -163,28 +137,26 @@ def initialise():
     }
 
     for column, data_type in required_columns.items():
-
-        if column not in result_columns:
+        if column not in old_columns:
             c.execute(
                 f"ALTER TABLE results ADD COLUMN {column} {data_type}"
             )
 
-    # Recover student IDs from older database versions
-    if "student_id" not in result_columns:
+    # Recover student IDs from older database versions.
+    if "student_id" not in old_columns:
 
-        if "user_id" in result_columns:
+        if "user_id" in old_columns:
             c.execute("""
             UPDATE results
             SET student_id = user_id
             WHERE student_id IS NULL
             """)
 
-        elif "student_email" in result_columns:
+        elif "student_email" in old_columns:
             c.execute("""
             UPDATE results
             SET student_id = (
-                SELECT id
-                FROM users
+                SELECT id FROM users
                 WHERE lower(users.email) =
                       lower(results.student_email)
                 LIMIT 1
@@ -199,7 +171,9 @@ def initialise():
 initialise()
 
 
-# ================= PASSWORD SECURITY =================
+# ==================================================
+# PASSWORD SECURITY
+# ==================================================
 
 def hash_password(password, salt=None):
 
@@ -223,29 +197,37 @@ def verify_password(password, stored, salt):
     return secrets.compare_digest(hashed, stored)
 
 
-# ================= SESSION =================
+# ==================================================
+# SESSION STATE
+# ==================================================
 
-if "user" not in st.session_state:
-    st.session_state.user = None
+defaults = {
+    "user": None,
+    "assessment": None,
+    "page": "Dashboard"
+}
 
-if "assessment" not in st.session_state:
-    st.session_state.assessment = None
+for key, value in defaults.items():
+    if key not in st.session_state:
+        st.session_state[key] = value
 
 
-# ================= AUTHENTICATION =================
+# ==================================================
+# AUTHENTICATION
+# ==================================================
 
 def register(name, email, password, role):
 
     conn = connect()
-    c = conn.cursor()
 
     hashed, salt = hash_password(password)
-
     approved = 1 if role == "Student" else 0
 
     try:
-        c.execute("""
-        INSERT INTO users(name,email,password,salt,role,approved)
+        conn.execute("""
+        INSERT INTO users(
+            name,email,password,salt,role,approved
+        )
         VALUES(?,?,?,?,?,?)
         """, (
             name.strip(),
@@ -269,14 +251,12 @@ def register(name, email, password, role):
 def login(email, password):
 
     conn = connect()
-    c = conn.cursor()
 
-    c.execute(
+    user = conn.execute(
         "SELECT * FROM users WHERE email=?",
         (email.strip().lower(),)
-    )
+    ).fetchone()
 
-    user = c.fetchone()
     conn.close()
 
     if not user:
@@ -286,7 +266,7 @@ def login(email, password):
         return None, "Incorrect password."
 
     if not user[6]:
-        return None, "Teacher account awaiting admin approval."
+        return None, "Your teacher account is awaiting approval."
 
     return {
         "id": user[0],
@@ -296,13 +276,18 @@ def login(email, password):
     }, None
 
 
-# ================= SUBJECT MANAGEMENT =================
+# ==================================================
+# SUBJECT FUNCTIONS
+# ==================================================
 
 def get_subjects(active_only=True):
 
     conn = connect()
 
-    query = "SELECT id,name,description,active FROM subjects"
+    query = """
+    SELECT id,name,description,active,created_by
+    FROM subjects
+    """
 
     if active_only:
         query += " WHERE active=1"
@@ -333,8 +318,14 @@ def add_subject(name, description, teacher_id):
         conn.close()
 
 
-def add_question(subject_id, topic, concept, question,
-                 options, answer, explanation, difficulty):
+# ==================================================
+# QUESTION BANK
+# ==================================================
+
+def add_question(
+    subject_id, topic, concept, question,
+    options, answer, explanation, difficulty
+):
 
     conn = connect()
 
@@ -363,17 +354,64 @@ def add_question(subject_id, topic, concept, question,
     conn.close()
 
 
-# ================= ASSESSMENT ENGINE =================
-
-def load_questions(subject_id):
+def get_questions(subject_id=None):
 
     conn = connect()
 
-    df = pd.read_sql_query(
-        "SELECT * FROM questions WHERE subject_id=?",
-        conn,
-        params=(subject_id,)
+    if subject_id:
+        df = pd.read_sql_query("""
+        SELECT q.*,s.name AS subject
+        FROM questions q
+        JOIN subjects s ON q.subject_id=s.id
+        WHERE q.subject_id=?
+        ORDER BY q.id DESC
+        """, conn, params=(subject_id,))
+    else:
+        df = pd.read_sql_query("""
+        SELECT q.*,s.name AS subject
+        FROM questions q
+        JOIN subjects s ON q.subject_id=s.id
+        ORDER BY q.id DESC
+        """, conn)
+
+    conn.close()
+    return df
+
+
+def delete_question(question_id):
+
+    conn = connect()
+
+    conn.execute(
+        "DELETE FROM questions WHERE id=?",
+        (int(question_id),)
     )
+
+    conn.commit()
+    conn.close()
+
+
+# ==================================================
+# ADAPTIVE ASSESSMENT ENGINE
+# ==================================================
+
+def load_questions(subject_id, topic=None):
+
+    conn = connect()
+
+    if topic and topic != "All Topics":
+
+        df = pd.read_sql_query("""
+        SELECT * FROM questions
+        WHERE subject_id=? AND topic=?
+        """, conn, params=(subject_id, topic))
+
+    else:
+
+        df = pd.read_sql_query("""
+        SELECT * FROM questions
+        WHERE subject_id=?
+        """, conn, params=(subject_id,))
 
     conn.close()
 
@@ -466,7 +504,26 @@ def save_result(student_id, subject_id, answers):
     conn.close()
 
 
-# ================= LOGIN PAGE =================
+def get_student_results(student_id):
+
+    conn = connect()
+
+    df = pd.read_sql_query("""
+    SELECT r.*,s.name AS subject
+    FROM results r
+    JOIN subjects s ON r.subject_id=s.id
+    WHERE r.student_id=?
+    ORDER BY r.id DESC
+    """, conn, params=(student_id,))
+
+    conn.close()
+
+    return df
+
+
+# ==================================================
+# LOGIN AND REGISTRATION PAGE
+# ==================================================
 
 def auth_page():
 
@@ -481,13 +538,8 @@ def auth_page():
     )
 
     login_tab, register_tab, admin_tab = st.tabs([
-        "Login",
-        "Create Account",
-        "Administrator"
+        "Login", "Create Account", "Administrator"
     ])
-
-    with admin_tab:
-        admin_page()
 
     with login_tab:
 
@@ -507,7 +559,6 @@ def auth_page():
 
             if error:
                 st.error(error)
-
             else:
                 st.session_state.user = user
                 st.rerun()
@@ -517,11 +568,7 @@ def auth_page():
         st.subheader("Create your account")
 
         name = st.text_input("Full name", key="reg_name")
-
-        email = st.text_input(
-            "Email address",
-            key="reg_email"
-        )
+        email = st.text_input("Email address", key="reg_email")
 
         password = st.text_input(
             "Create password",
@@ -553,34 +600,31 @@ def auth_page():
 
             else:
 
-                success = register(
-                    name,
-                    email,
-                    password,
-                    role
-                )
-
-                if success:
+                if register(name, email, password, role):
 
                     if role == "Teacher":
                         st.success(
                             "Registration successful. "
-                            "An administrator must approve your account."
+                            "Wait for administrator approval."
                         )
                     else:
-                        st.success(
-                            "Account created. You can now log in."
-                        )
+                        st.success("Account created. Please log in.")
 
                 else:
-                    st.error("This email is already registered.")
+                    st.error("Email already registered.")
+
+    with admin_tab:
+        admin_page()
 
 
-# ================= STUDENT DASHBOARD =================
+# ==================================================
+# STUDENT DASHBOARD
+# ==================================================
 
 def student_dashboard():
 
     user = st.session_state.user
+    history = get_student_results(user["id"])
 
     st.markdown(
         f'<div class="main-title">Welcome, {user["name"]} 👋</div>',
@@ -589,21 +633,9 @@ def student_dashboard():
 
     st.caption("Your personal learning space")
 
-    conn = connect()
-
-    history = pd.read_sql_query("""
-    SELECT r.*,s.name AS subject
-    FROM results r
-    JOIN subjects s ON r.subject_id=s.id
-    WHERE r.student_id=?
-    ORDER BY r.id DESC
-    """, conn, params=(user["id"],))
-
-    conn.close()
-
     a, b, c = st.columns(3)
 
-    a.metric("Assessments", len(history))
+    a.metric("Completed Tests", len(history))
 
     b.metric(
         "Average Accuracy",
@@ -619,69 +651,154 @@ def student_dashboard():
 
     st.divider()
 
-    st.subheader("Choose your subject")
+    st.subheader("Continue learning")
 
     subjects = get_subjects()
 
     if subjects.empty:
-        st.info("No subjects have been added by teachers yet.")
+        st.info("No subjects are available yet.")
         return
 
-    selected = st.selectbox(
-        "Select a subject",
-        subjects["name"].tolist()
-    )
+    cols = st.columns(2)
 
-    subject_id = int(
-        subjects[subjects["name"] == selected]["id"].iloc[0]
-    )
+    for index, (_, subject) in enumerate(subjects.iterrows()):
 
-    if st.button("Start Assessment", type="primary"):
+        with cols[index % 2]:
 
-        question_list = load_questions(subject_id)
+            with st.container(border=True):
 
-        if not question_list:
-            st.warning("No approved questions are available.")
+                st.subheader(subject["name"])
+                st.write(subject["description"] or "Explore this subject.")
 
-        else:
+                if st.button(
+                    "Start learning",
+                    key=f"start_{subject['id']}"
+                ):
+                    st.session_state.selected_subject = int(subject["id"])
+                    st.session_state.page = "Take Test"
+                    st.rerun()
 
-            st.session_state.assessment = {
-                "subject_id": subject_id,
-                "questions": question_list,
-                "used": [],
-                "answers": [],
-                "difficulty": 1,
-                "current": None,
-                "finished": False
-            }
+    st.divider()
 
-            st.rerun()
+    st.subheader("Recent activity")
 
-    if not history.empty:
-
-        st.subheader("Previous assessments")
-
+    if history.empty:
+        st.info("You haven't completed any tests yet.")
+    else:
         st.dataframe(
             history[[
-                "subject",
-                "score",
-                "total",
-                "accuracy",
-                "date"
-            ]],
+                "subject", "score", "total", "accuracy", "date"
+            ]].head(5),
             use_container_width=True
         )
 
-        st.subheader("Your progress")
 
-        st.line_chart(
-            history.iloc[::-1].set_index("date")["accuracy"]
-        )
+# ==================================================
+# STUDENT TESTING PAGE
+# ==================================================
+
+def testing_page():
+
+    st.title("📝 Take an Assessment")
+
+    subjects = get_subjects()
+
+    if subjects.empty:
+        st.warning("No subjects are available.")
+        return
+
+    subject_names = subjects["name"].tolist()
+
+    default_subject = st.session_state.get("selected_subject")
+
+    default_index = 0
+
+    if default_subject is not None:
+        matches = subjects.index[
+            subjects["id"] == default_subject
+        ].tolist()
+
+        if matches:
+            default_index = matches[0]
+
+    selected_subject = st.selectbox(
+        "Choose subject",
+        subject_names,
+        index=default_index,
+        key="test_subject"
+    )
+
+    subject_id = int(
+        subjects[
+            subjects["name"] == selected_subject
+        ]["id"].iloc[0]
+    )
+
+    all_questions = load_questions(subject_id)
+
+    if not all_questions:
+        st.info("No questions have been added for this subject.")
+        return
+
+    topics = sorted(set(q["topic"] for q in all_questions))
+
+    selected_topic = st.selectbox(
+        "Choose topic",
+        ["All Topics"] + topics
+    )
+
+    available_questions = load_questions(
+        subject_id,
+        selected_topic
+    )
+
+    st.caption(
+        f"{len(available_questions)} questions available."
+    )
+
+    if not available_questions:
+        st.warning("No questions available for this topic.")
+        return
+
+    st.divider()
+
+    number = st.select_slider(
+        "Number of questions",
+        options=list(range(
+            1,
+            min(10, len(available_questions)) + 1
+        )),
+        value=min(5, len(available_questions))
+    )
+
+    st.write(
+        "The assessment adjusts the difficulty of upcoming "
+        "questions based on your answers."
+    )
+
+    if st.button("Begin Assessment", type="primary"):
+
+        st.session_state.assessment = {
+            "subject_id": subject_id,
+            "questions": available_questions,
+            "used": [],
+            "answers": [],
+            "difficulty": 1,
+            "current": None,
+            "finished": False,
+            "limit": number,
+            "saved": False
+        }
+
+        st.session_state.page = "Take Test"
+        st.session_state.test_started = True
+        st.rerun()
+
+    if st.session_state.get("test_started"):
+        run_assessment()
 
 
-# ================= ASSESSMENT PAGE =================
-
-def assessment_page():
+def run_assessment():
 
     data = st.session_state.assessment
 
@@ -693,48 +810,46 @@ def assessment_page():
         st.success("Assessment completed!")
 
         score = sum(
-            x["correct"] for x in data["answers"]
+            item["correct"] for item in data["answers"]
         )
 
         total = len(data["answers"])
 
-        st.metric("Your score", f"{score}/{total}")
+        accuracy = score / total * 100 if total else 0
 
-        st.metric(
-            "Accuracy",
-            f"{score / total * 100:.1f}%"
-            if total else "0%"
+        st.metric("Score", f"{score}/{total}")
+        st.metric("Accuracy", f"{accuracy:.1f}%")
+
+        st.subheader("Concept performance")
+
+        concept_data = {}
+
+        for item in data["answers"]:
+
+            concept = item["concept"]
+
+            if concept not in concept_data:
+                concept_data[concept] = [0, 0]
+
+            concept_data[concept][1] += 1
+            concept_data[concept][0] += int(item["correct"])
+
+        for concept, values in concept_data.items():
+
+            mastery = values[0] / values[1] * 100
+
+            st.write(f"**{concept} — {mastery:.1f}%**")
+            st.progress(int(mastery))
+
+        st.info(
+            "Your results have been saved to your learning history."
         )
-
-        if total:
-
-            st.subheader("Concept performance")
-
-            concept_data = {}
-
-            for item in data["answers"]:
-
-                concept = item["concept"]
-
-                if concept not in concept_data:
-                    concept_data[concept] = [0, 0]
-
-                concept_data[concept][1] += 1
-                concept_data[concept][0] += int(item["correct"])
-
-            for concept, values in concept_data.items():
-
-                mastery = values[0] / values[1] * 100
-
-                st.write(
-                    f"**{concept}: {mastery:.1f}%**"
-                )
-
-                st.progress(int(mastery))
 
         if st.button("Return to Dashboard"):
 
             st.session_state.assessment = None
+            st.session_state.test_started = False
+            st.session_state.page = "Dashboard"
             st.rerun()
 
         return
@@ -744,13 +859,20 @@ def assessment_page():
         if q["id"] not in data["used"]
     ]
 
-    if not remaining or len(data["answers"]) >= 10:
+    if (
+        not remaining
+        or len(data["answers"]) >= data["limit"]
+    ):
 
-        save_result(
-            st.session_state.user["id"],
-            data["subject_id"],
-            data["answers"]
-        )
+        if not data["saved"]:
+
+            save_result(
+                st.session_state.user["id"],
+                data["subject_id"],
+                data["answers"]
+            )
+
+            data["saved"] = True
 
         data["finished"] = True
         st.rerun()
@@ -767,13 +889,16 @@ def assessment_page():
 
     st.subheader("Adaptive Assessment")
 
-    st.progress(
-        len(data["answers"]) /
-        min(10, len(data["questions"]))
+    progress = len(data["answers"]) / data["limit"]
+
+    st.progress(progress)
+
+    st.caption(
+        f"Question {len(data['answers']) + 1} "
+        f"of {data['limit']}"
     )
 
     st.caption(
-        f"Question {len(data['answers']) + 1} | "
         f"Topic: {q['topic']} | "
         f"Concept: {q['concept']} | "
         f"Difficulty: {q['difficulty']}/3"
@@ -788,10 +913,10 @@ def assessment_page():
         q["option_d"]
     ]
 
-    with st.form("answer_form"):
+    with st.form("assessment_answer"):
 
         selected = st.radio(
-            "Choose your answer",
+            "Select your answer",
             options,
             index=None
         )
@@ -804,7 +929,7 @@ def assessment_page():
     if submitted:
 
         if selected is None:
-            st.warning("Choose an answer first.")
+            st.warning("Select an answer.")
             return
 
         correct = selected == q["answer"]
@@ -817,321 +942,530 @@ def assessment_page():
         data["used"].append(q["id"])
 
         if correct:
-
             data["difficulty"] = min(
-                3,
-                data["difficulty"] + 1
+                3, data["difficulty"] + 1
             )
-
-            st.success(
-                "Correct! " + str(q["explanation"])
-            )
-
         else:
-
             data["difficulty"] = max(
-                1,
-                data["difficulty"] - 1
+                1, data["difficulty"] - 1
             )
-
-            st.error(
-                "Correct answer: " + str(q["answer"])
-            )
-
-            st.info(q["explanation"])
 
         data["current"] = None
-
         st.rerun()
 
 
-# ================= TEACHER DASHBOARD =================
+# ==================================================
+# STUDENT PROGRESS PAGE
+# ==================================================
+
+def progress_page():
+
+    st.title("📊 My Progress")
+
+    history = get_student_results(
+        st.session_state.user["id"]
+    )
+
+    if history.empty:
+        st.info("Complete an assessment to see your progress.")
+        return
+
+    a, b, c = st.columns(3)
+
+    a.metric("Tests", len(history))
+
+    b.metric(
+        "Average Accuracy",
+        f"{history['accuracy'].mean():.1f}%"
+    )
+
+    c.metric(
+        "Highest Score",
+        f"{history['accuracy'].max():.1f}%"
+    )
+
+    st.subheader("Performance trend")
+
+    chart = history.iloc[::-1].copy()
+
+    chart["Attempt"] = range(1, len(chart) + 1)
+
+    st.line_chart(
+        chart.set_index("Attempt")["accuracy"]
+    )
+
+    st.subheader("Subject-wise performance")
+
+    performance = history.groupby(
+        "subject"
+    )["accuracy"].mean()
+
+    st.bar_chart(performance)
+
+
+# ==================================================
+# LEARNING PROFILE
+# ==================================================
+
+def learning_profile():
+
+    st.title("🎯 My Learning Profile")
+
+    history = get_student_results(
+        st.session_state.user["id"]
+    )
+
+    if history.empty:
+        st.info("Your learning profile will appear after your first test.")
+        return
+
+    concept_totals = {}
+
+    for raw_data in history["concept_data"]:
+
+        if not raw_data:
+            continue
+
+        try:
+            concepts = json.loads(raw_data)
+        except (ValueError, TypeError):
+            continue
+
+        for concept, values in concepts.items():
+
+            if concept not in concept_totals:
+                concept_totals[concept] = [0, 0]
+
+            concept_totals[concept][0] += values["correct"]
+            concept_totals[concept][1] += values["attempts"]
+
+    if not concept_totals:
+        st.info("Concept information is not available yet.")
+        return
+
+    st.subheader("Concept mastery")
+
+    for concept, values in concept_totals.items():
+
+        mastery = values[0] / values[1] * 100
+
+        st.write(f"**{concept}**")
+
+        st.progress(int(mastery))
+
+        st.caption(
+            f"{mastery:.1f}% mastery | "
+            f"{values[0]} correct out of {values[1]}"
+        )
+
+        if mastery < 50:
+            st.warning("Needs more practice.")
+        elif mastery < 75:
+            st.info("Developing understanding.")
+        else:
+            st.success("Strong performance.")
+
+
+# ==================================================
+# TEST HISTORY
+# ==================================================
+
+def test_history_page():
+
+    st.title("📚 Test History")
+
+    history = get_student_results(
+        st.session_state.user["id"]
+    )
+
+    if history.empty:
+        st.info("No completed assessments yet.")
+        return
+
+    st.dataframe(
+        history[[
+            "subject", "score", "total",
+            "accuracy", "date"
+        ]],
+        use_container_width=True
+    )
+
+    csv = history.to_csv(index=False).encode("utf-8")
+
+    st.download_button(
+        "Download my test history",
+        csv,
+        file_name="learning_history.csv",
+        mime="text/csv"
+    )
+
+
+# ==================================================
+# TEACHER DASHBOARD
+# ==================================================
 
 def teacher_dashboard():
 
-    user = st.session_state.user
+    st.title("👩‍🏫 Teacher Dashboard")
 
-    st.markdown(
-        '<div class="main-title">Teacher Dashboard 👩‍🏫</div>',
-        unsafe_allow_html=True
+    conn = connect()
+
+    students = pd.read_sql_query(
+        "SELECT id FROM users WHERE role='Student'",
+        conn
     )
 
-    st.caption(f"Welcome, {user['name']}")
+    subjects = get_subjects()
 
-    tabs = st.tabs([
-        "Overview",
-        "Manage Subjects",
-        "Manage Questions",
-        "Student Analytics"
-    ])
+    questions = pd.read_sql_query(
+        "SELECT id FROM questions",
+        conn
+    )
 
-    # -------- OVERVIEW --------
+    results = pd.read_sql_query(
+        "SELECT id FROM results",
+        conn
+    )
 
-    with tabs[0]:
+    conn.close()
 
-        subjects = get_subjects()
+    a, b, c, d = st.columns(4)
 
-        conn = connect()
+    a.metric("Students", len(students))
+    b.metric("Subjects", len(subjects))
+    c.metric("Questions", len(questions))
+    d.metric("Assessments", len(results))
 
-        students = pd.read_sql_query(
-            "SELECT id,name,email FROM users WHERE role='Student'",
-            conn
+    st.subheader("Available subjects")
+
+    st.dataframe(
+        subjects[["name", "description", "active"]],
+        use_container_width=True
+    )
+
+
+# ==================================================
+# TEACHER SUBJECT MANAGEMENT
+# ==================================================
+
+def subject_management():
+
+    st.title("📖 Subject Management")
+
+    user = st.session_state.user
+
+    st.subheader("Add subject")
+
+    name = st.text_input("Subject name")
+    description = st.text_area("Description")
+
+    if st.button("Add Subject"):
+
+        if not name.strip():
+            st.error("Enter a subject name.")
+
+        elif add_subject(
+            name,
+            description,
+            user["id"]
+        ):
+            st.success("Subject added.")
+            st.rerun()
+
+        else:
+            st.error("Subject already exists.")
+
+    st.divider()
+
+    st.subheader("Manage existing subjects")
+
+    subjects = get_subjects(active_only=False)
+
+    if subjects.empty:
+        st.info("No subjects have been created.")
+        return
+
+    for _, subject in subjects.iterrows():
+
+        col1, col2 = st.columns([3, 1])
+
+        col1.write(
+            f"**{subject['name']}** — "
+            f"{subject['description'] or ''}"
         )
 
-        results = pd.read_sql_query(
-            "SELECT * FROM results",
-            conn
+        if subject["active"]:
+
+            if col2.button(
+                "Deactivate",
+                key=f"deactivate_{subject['id']}"
+            ):
+
+                conn = connect()
+
+                conn.execute(
+                    "UPDATE subjects SET active=0 WHERE id=?",
+                    (int(subject["id"]),)
+                )
+
+                conn.commit()
+                conn.close()
+                st.rerun()
+
+        else:
+
+            if col2.button(
+                "Activate",
+                key=f"activate_{subject['id']}"
+            ):
+
+                conn = connect()
+
+                conn.execute(
+                    "UPDATE subjects SET active=1 WHERE id=?",
+                    (int(subject["id"]),)
+                )
+
+                conn.commit()
+                conn.close()
+                st.rerun()
+
+
+# ==================================================
+# TEACHER QUESTION BANK
+# ==================================================
+
+def question_bank():
+
+    st.title("📚 Question Bank")
+
+    subjects = get_subjects()
+
+    if subjects.empty:
+        st.warning("Create a subject first.")
+        return
+
+    subject = st.selectbox(
+        "Select subject",
+        subjects["name"].tolist(),
+        key="bank_subject"
+    )
+
+    subject_id = int(
+        subjects[
+            subjects["name"] == subject
+        ]["id"].iloc[0]
+    )
+
+    st.subheader("Create a question")
+
+    topic = st.text_input("Topic", key="bank_topic")
+    concept = st.text_input("Concept", key="bank_concept")
+
+    question = st.text_area(
+        "Question",
+        key="bank_question"
+    )
+
+    options = []
+
+    for letter in ["A", "B", "C", "D"]:
+
+        options.append(
+            st.text_input(
+                f"Option {letter}",
+                key=f"bank_option_{letter}"
+            )
         )
 
-        conn.close()
+    answer = st.selectbox(
+        "Correct answer",
+        options if all(options)
+        else ["Enter all four options first"]
+    )
 
-        x, y, z = st.columns(3)
+    explanation = st.text_area(
+        "Explanation",
+        key="bank_explanation"
+    )
 
-        x.metric("Subjects", len(subjects))
-        y.metric("Students", len(students))
-        z.metric("Assessments", len(results))
+    difficulty = st.select_slider(
+        "Difficulty",
+        options=[1, 2, 3],
+        value=1
+    )
 
-        st.subheader("Available subjects")
+    if st.button("Save Question"):
+
+        if (
+            topic.strip()
+            and concept.strip()
+            and question.strip()
+            and all(options)
+            and answer in options
+            and explanation.strip()
+        ):
+
+            add_question(
+                subject_id,
+                topic,
+                concept,
+                question,
+                options,
+                answer,
+                explanation,
+                difficulty
+            )
+
+            st.success("Question added successfully.")
+            st.rerun()
+
+        else:
+            st.error("Complete all fields.")
+
+    st.divider()
+
+    st.subheader("Existing questions")
+
+    df = get_questions(subject_id)
+
+    if df.empty:
+        st.info("No questions have been added.")
+    else:
 
         st.dataframe(
-            subjects,
+            df[[
+                "topic", "concept", "question", "difficulty"
+            ]],
             use_container_width=True
         )
 
-    # -------- SUBJECT MANAGEMENT --------
+        question_ids = df["id"].tolist()
 
-    with tabs[1]:
-
-        st.subheader("Add a new subject")
-
-        name = st.text_input(
-            "Subject name",
-            key="new_subject"
+        delete_id = st.selectbox(
+            "Select question to delete",
+            question_ids
         )
 
-        description = st.text_area(
-            "Subject description"
-        )
+        if st.button("Delete Selected Question"):
 
-        if st.button("Add Subject"):
+            delete_question(delete_id)
+            st.success("Question deleted.")
+            st.rerun()
 
-            if name.strip():
 
-                if add_subject(
-                    name,
-                    description,
-                    user["id"]
-                ):
+# ==================================================
+# TEACHER ASSESSMENT MANAGEMENT
+# ==================================================
 
-                    st.success("Subject added successfully.")
-                    st.rerun()
+def assessment_management():
 
-                else:
-                    st.error("Subject already exists.")
+    st.title("📝 Assessment Management")
 
-            else:
-                st.error("Enter a subject name.")
+    subjects = get_subjects()
 
-        st.divider()
+    if subjects.empty:
+        st.info("No subjects available.")
+        return
 
-        st.subheader("Existing subjects")
+    for _, subject in subjects.iterrows():
 
-        subjects = get_subjects(active_only=False)
+        questions = load_questions(int(subject["id"]))
 
-        for _, subject in subjects.iterrows():
+        with st.expander(subject["name"]):
 
-            col1, col2 = st.columns([3, 1])
-
-            col1.write(
-                f"**{subject['name']}** — {subject['description']}"
+            st.write(
+                f"Total questions: {len(questions)}"
             )
 
-            if subject["active"]:
+            if questions:
 
-                if col2.button(
-                    "Deactivate",
-                    key=f"deactivate_{subject['id']}"
-                ):
+                topic_counts = {}
 
-                    conn = connect()
-
-                    conn.execute(
-                        "UPDATE subjects SET active=0 WHERE id=?",
-                        (int(subject["id"]),)
+                for q in questions:
+                    topic_counts[q["topic"]] = (
+                        topic_counts.get(q["topic"], 0) + 1
                     )
 
-                    conn.commit()
-                    conn.close()
+                st.write("Questions by topic:")
 
-                    st.rerun()
-
-            else:
-
-                if col2.button(
-                    "Activate",
-                    key=f"activate_{subject['id']}"
-                ):
-
-                    conn = connect()
-
-                    conn.execute(
-                        "UPDATE subjects SET active=1 WHERE id=?",
-                        (int(subject["id"]),)
-                    )
-
-                    conn.commit()
-                    conn.close()
-
-                    st.rerun()
-
-    # -------- QUESTION MANAGEMENT --------
-
-    with tabs[2]:
-
-        st.subheader("Create questions")
-
-        subjects = get_subjects()
-
-        if subjects.empty:
-
-            st.warning("Add a subject first.")
-
-        else:
-
-            subject = st.selectbox(
-                "Subject",
-                subjects["name"].tolist(),
-                key="question_subject"
-            )
-
-            subject_id = int(
-                subjects[
-                    subjects["name"] == subject
-                ]["id"].iloc[0]
-            )
-
-            topic = st.text_input("Topic")
-            concept = st.text_input("Concept")
-
-            question = st.text_area("Question")
-
-            options = []
-
-            for letter in ["A", "B", "C", "D"]:
-
-                options.append(
-                    st.text_input(
-                        f"Option {letter}",
-                        key=f"option_{letter}"
-                    )
-                )
-
-            answer = st.selectbox(
-                "Correct answer",
-                options if all(options)
-                else ["Enter all options first"]
-            )
-
-            explanation = st.text_area(
-                "Answer explanation"
-            )
-
-            difficulty = st.select_slider(
-                "Difficulty",
-                options=[1, 2, 3],
-                value=1
-            )
-
-            if st.button("Save Question"):
-
-                if (
-                    topic.strip()
-                    and concept.strip()
-                    and question.strip()
-                    and all(options)
-                    and answer in options
-                    and explanation.strip()
-                ):
-
-                    add_question(
-                        subject_id,
-                        topic,
-                        concept,
-                        question,
-                        options,
-                        answer,
-                        explanation,
-                        difficulty
-                    )
-
-                    st.success("Question saved.")
-                    st.rerun()
-
-                else:
-                    st.error("Complete all question fields.")
-
-    # -------- ANALYTICS --------
-
-    with tabs[3]:
-
-        conn = connect()
-
-        df = pd.read_sql_query("""
-        SELECT u.name, s.name AS subject,
-        r.score,r.total,r.accuracy,r.date
-        FROM results r
-        JOIN users u ON r.student_id=u.id
-        JOIN subjects s ON r.subject_id=s.id
-        ORDER BY r.id DESC
-        """, conn)
-
-        conn.close()
-
-        if df.empty:
-
-            st.info("No assessment records yet.")
-
-        else:
-
-            st.metric(
-                "Average student accuracy",
-                f"{df['accuracy'].mean():.1f}%"
-            )
-
-            st.dataframe(
-                df,
-                use_container_width=True
-            )
-
-            st.subheader("Performance by subject")
-
-            performance = (
-                df.groupby("subject")["accuracy"]
-                .mean()
-            )
-
-            st.bar_chart(performance)
-
-            st.subheader("Students needing support")
-
-            support = df[df["accuracy"] < 50]
-
-            if not support.empty:
-                st.dataframe(
-                    support,
-                    use_container_width=True
-                )
-            else:
-                st.success(
-                    "No low-scoring assessments found."
-                )
+                for topic, count in topic_counts.items():
+                    st.write(f"- {topic}: {count}")
 
 
-# ================= ADMIN APPROVAL =================
+# ==================================================
+# TEACHER ANALYTICS
+# ==================================================
+
+def teacher_analytics():
+
+    st.title("📈 Student Analytics")
+
+    conn = connect()
+
+    df = pd.read_sql_query("""
+    SELECT
+        u.name AS student,
+        u.email,
+        s.name AS subject,
+        r.score,
+        r.total,
+        r.accuracy,
+        r.date
+    FROM results r
+    JOIN users u ON r.student_id=u.id
+    JOIN subjects s ON r.subject_id=s.id
+    ORDER BY r.id DESC
+    """, conn)
+
+    conn.close()
+
+    if df.empty:
+        st.info("No assessment records available.")
+        return
+
+    st.metric(
+        "Overall student accuracy",
+        f"{df['accuracy'].mean():.1f}%"
+    )
+
+    st.subheader("Assessment records")
+
+    st.dataframe(df, use_container_width=True)
+
+    st.subheader("Subject performance")
+
+    performance = df.groupby(
+        "subject"
+    )["accuracy"].mean()
+
+    st.bar_chart(performance)
+
+    st.subheader("Students needing additional support")
+
+    support = df[df["accuracy"] < 50]
+
+    if support.empty:
+        st.success("No low-scoring assessments found.")
+    else:
+        st.dataframe(support, use_container_width=True)
+
+    st.subheader("Student-wise performance")
+
+    student_performance = df.groupby(
+        "student"
+    )["accuracy"].mean()
+
+    st.bar_chart(student_performance)
+
+
+# ==================================================
+# ADMINISTRATOR
+# ==================================================
 
 def admin_page():
 
-    st.subheader("Teacher account approvals")
+    st.title("🔐 Administrator Panel")
 
     try:
         admin_key = st.secrets.get("ADMIN_KEY", "")
@@ -1141,69 +1475,84 @@ def admin_page():
     entered = st.text_input(
         "Administrator key",
         type="password",
-        key="admin_key_input"
+        key="administrator_password"
     )
 
     if not admin_key:
-
-        st.warning(
-            "Administrator key is not configured."
-        )
-
+        st.warning("Configure ADMIN_KEY in Streamlit Secrets.")
         return
 
     if not secrets.compare_digest(
         entered.encode(),
         admin_key.encode()
     ):
-
-        st.info(
-            "Enter the administrator key to continue."
-        )
-
+        st.info("Enter the administrator key.")
         return
 
-    conn = connect()
+    tabs = st.tabs([
+        "Teacher Approvals",
+        "User Management"
+    ])
 
-    pending = pd.read_sql_query("""
-    SELECT id,name,email
-    FROM users
-    WHERE role='Teacher' AND approved=0
-    """, conn)
+    with tabs[0]:
 
-    conn.close()
+        conn = connect()
 
-    if pending.empty:
+        pending = pd.read_sql_query("""
+        SELECT id,name,email
+        FROM users
+        WHERE role='Teacher' AND approved=0
+        """, conn)
 
-        st.success("No pending teacher accounts.")
-        return
+        conn.close()
 
-    for _, teacher in pending.iterrows():
+        if pending.empty:
+            st.success("No pending teacher accounts.")
 
-        st.write(
-            f"**{teacher['name']}** — {teacher['email']}"
-        )
+        for _, teacher in pending.iterrows():
 
-        if st.button(
-            "Approve teacher",
-            key=f"approve_{teacher['id']}"
-        ):
-
-            conn = connect()
-
-            conn.execute(
-                "UPDATE users SET approved=1 WHERE id=?",
-                (int(teacher["id"]),)
+            st.write(
+                f"**{teacher['name']}** — {teacher['email']}"
             )
 
-            conn.commit()
-            conn.close()
+            if st.button(
+                "Approve",
+                key=f"approve_{teacher['id']}"
+            ):
 
-            st.success("Teacher approved.")
-            st.rerun()
+                conn = connect()
+
+                conn.execute(
+                    "UPDATE users SET approved=1 WHERE id=?",
+                    (int(teacher["id"]),)
+                )
+
+                conn.commit()
+                conn.close()
+
+                st.success("Teacher approved.")
+                st.rerun()
+
+    with tabs[1]:
+
+        conn = connect()
+
+        users = pd.read_sql_query("""
+        SELECT id,name,email,role,approved
+        FROM users
+        """, conn)
+
+        conn.close()
+
+        st.dataframe(
+            users,
+            use_container_width=True
+        )
 
 
-# ================= MAIN =================
+# ==================================================
+# MAIN NAVIGATION
+# ==================================================
 
 if st.session_state.user is None:
 
@@ -1217,38 +1566,92 @@ else:
 
         st.title("🎓 Learning System")
 
-        st.write(user["name"])
+        st.write(f"Welcome, {user['name']}")
         st.caption(user["role"])
 
-        if st.button(
-            "Logout",
-            use_container_width=True
-        ):
+        st.divider()
 
-            st.session_state.user = None
-            st.session_state.assessment = None
-            st.rerun()
-
-        if user["role"] == "Teacher":
+        if user["role"] == "Student":
 
             page = st.radio(
-                "Navigation",
-                ["Dashboard", "Administrator"]
+                "Student Navigation",
+                [
+                    "Dashboard",
+                    "Take Test",
+                    "My Progress",
+                    "Learning Profile",
+                    "Test History"
+                ]
             )
 
         else:
-            page = "Dashboard"
+
+            page = st.radio(
+                "Teacher Navigation",
+                [
+                    "Dashboard",
+                    "Manage Subjects",
+                    "Question Bank",
+                    "Assessment Management",
+                    "Student Analytics",
+                    "Administrator"
+                ]
+            )
+
+        st.divider()
+
+        if st.button("Logout", use_container_width=True):
+
+            st.session_state.user = None
+            st.session_state.assessment = None
+            st.session_state.test_started = False
+            st.rerun()
+
+    # STUDENT PAGES
 
     if user["role"] == "Student":
 
-        if st.session_state.assessment:
-            assessment_page()
-        else:
+        if page != "Take Test":
+            st.session_state.assessment = None
+            st.session_state.test_started = False
+
+        if page == "Dashboard":
             student_dashboard()
+
+        elif page == "Take Test":
+
+            if st.session_state.get("test_started"):
+                run_assessment()
+            else:
+                testing_page()
+
+        elif page == "My Progress":
+            progress_page()
+
+        elif page == "Learning Profile":
+            learning_profile()
+
+        elif page == "Test History":
+            test_history_page()
+
+    # TEACHER PAGES
 
     elif user["role"] == "Teacher":
 
         if page == "Dashboard":
             teacher_dashboard()
-        else:
+
+        elif page == "Manage Subjects":
+            subject_management()
+
+        elif page == "Question Bank":
+            question_bank()
+
+        elif page == "Assessment Management":
+            assessment_management()
+
+        elif page == "Student Analytics":
+            teacher_analytics()
+
+        elif page == "Administrator":
             admin_page()
