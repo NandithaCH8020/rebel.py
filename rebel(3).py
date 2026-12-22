@@ -1,3 +1,4 @@
+
 import streamlit as st
 import sqlite3
 import hashlib
@@ -20,66 +21,73 @@ DB = "learning.db"
 
 st.markdown("""
 <style>
-/* Input placeholders */
 .stTextInput input::placeholder,
 .stTextArea textarea::placeholder {
     color: #64748B !important;
     opacity: 1 !important;
 }
 
-/* Dropdowns */
 div[data-baseweb="select"] *,
 ul[data-baseweb="menu"] *,
 li[role="option"] {
     color: #142B4A !important;
 }
 
-/* Captions */
 .stCaption,
 [data-testid="stCaptionContainer"] p,
 small {
     color: #475569 !important;
 }
 
-/* Form labels */
 [data-testid="stWidgetLabel"] p {
     color: #142B4A !important;
     font-weight: 600 !important;
 }
 
-/* Tables */
 [data-testid="stDataFrame"] {
     background-color: #FFFFFF !important;
 }
 
-/* Progress bar */
 .stProgress > div > div > div {
     background-color: #1769AA !important;
 }
 
-/* Alerts */
 [data-testid="stAlert"] p {
     color: #142B4A !important;
 }
 
-/* Sidebar buttons */
 section[data-testid="stSidebar"] button {
     background-color: #1769AA !important;
     color: #FFFFFF !important;
 }
+
+.main-title {
+    font-size: 30px;
+    font-weight: 700;
+    color: #142B4A;
+}
+
+.subtitle {
+    font-size: 17px;
+    color: #64748B;
+    margin-bottom: 20px;
+}
 </style>
 """, unsafe_allow_html=True)
+
 
 # ================= DATABASE =================
 
 def connect():
     return sqlite3.connect(DB)
 
+
 def initialise():
 
     conn = connect()
     c = conn.cursor()
 
+    # USERS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS users(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +100,7 @@ def initialise():
     )
     """)
 
+    # SUBJECTS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS subjects(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,6 +111,7 @@ def initialise():
     )
     """)
 
+    # QUESTIONS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS questions(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -120,6 +130,7 @@ def initialise():
     )
     """)
 
+    # RESULTS TABLE
     c.execute("""
     CREATE TABLE IF NOT EXISTS results(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -141,36 +152,52 @@ def initialise():
         ).fetchall()
     }
 
-    if "student_id" not in result_columns:
+    required_columns = {
+        "student_id": "INTEGER",
+        "subject_id": "INTEGER",
+        "score": "INTEGER",
+        "total": "INTEGER",
+        "accuracy": "REAL",
+        "concept_data": "TEXT",
+        "date": "TEXT"
+    }
 
-        c.execute(
-            "ALTER TABLE results ADD COLUMN student_id INTEGER"
-        )
+    for column, data_type in required_columns.items():
+
+        if column not in result_columns:
+            c.execute(
+                f"ALTER TABLE results ADD COLUMN {column} {data_type}"
+            )
+
+    # Recover student IDs from older database versions
+    if "student_id" not in result_columns:
 
         if "user_id" in result_columns:
             c.execute("""
-                UPDATE results
-                SET student_id = user_id
-                WHERE student_id IS NULL
+            UPDATE results
+            SET student_id = user_id
+            WHERE student_id IS NULL
             """)
 
         elif "student_email" in result_columns:
             c.execute("""
-                UPDATE results
-                SET student_id = (
-                    SELECT id
-                    FROM users
-                    WHERE lower(users.email) =
-                          lower(results.student_email)
-                    LIMIT 1
-                )
-                WHERE student_id IS NULL
+            UPDATE results
+            SET student_id = (
+                SELECT id
+                FROM users
+                WHERE lower(users.email) =
+                      lower(results.student_email)
+                LIMIT 1
+            )
+            WHERE student_id IS NULL
             """)
 
     conn.commit()
     conn.close()
 
+
 initialise()
+
 
 # ================= PASSWORD SECURITY =================
 
@@ -188,11 +215,13 @@ def hash_password(password, salt=None):
 
     return hashed, salt
 
+
 def verify_password(password, stored, salt):
 
     hashed, _ = hash_password(password, salt)
 
     return secrets.compare_digest(hashed, stored)
+
 
 # ================= SESSION =================
 
@@ -201,6 +230,7 @@ if "user" not in st.session_state:
 
 if "assessment" not in st.session_state:
     st.session_state.assessment = None
+
 
 # ================= AUTHENTICATION =================
 
@@ -218,8 +248,12 @@ def register(name, email, password, role):
         INSERT INTO users(name,email,password,salt,role,approved)
         VALUES(?,?,?,?,?,?)
         """, (
-            name, email.lower(), hashed,
-            salt, role, approved
+            name.strip(),
+            email.strip().lower(),
+            hashed,
+            salt,
+            role,
+            approved
         ))
 
         conn.commit()
@@ -231,6 +265,7 @@ def register(name, email, password, role):
     finally:
         conn.close()
 
+
 def login(email, password):
 
     conn = connect()
@@ -238,7 +273,7 @@ def login(email, password):
 
     c.execute(
         "SELECT * FROM users WHERE email=?",
-        (email.lower(),)
+        (email.strip().lower(),)
     )
 
     user = c.fetchone()
@@ -260,6 +295,7 @@ def login(email, password):
         "role": user[5]
     }, None
 
+
 # ================= SUBJECT MANAGEMENT =================
 
 def get_subjects(active_only=True):
@@ -275,6 +311,7 @@ def get_subjects(active_only=True):
     conn.close()
 
     return df
+
 
 def add_subject(name, description, teacher_id):
 
@@ -295,6 +332,7 @@ def add_subject(name, description, teacher_id):
     finally:
         conn.close()
 
+
 def add_question(subject_id, topic, concept, question,
                  options, answer, explanation, difficulty):
 
@@ -308,13 +346,22 @@ def add_question(subject_id, topic, concept, question,
     )
     VALUES(?,?,?,?,?,?,?,?,?,?,?)
     """, (
-        subject_id, topic, concept, question,
-        options[0], options[1], options[2], options[3],
-        answer, explanation, difficulty
+        subject_id,
+        topic,
+        concept,
+        question,
+        options[0],
+        options[1],
+        options[2],
+        options[3],
+        answer,
+        explanation,
+        difficulty
     ))
 
     conn.commit()
     conn.close()
+
 
 # ================= ASSESSMENT ENGINE =================
 
@@ -332,12 +379,12 @@ def load_questions(subject_id):
 
     return df.to_dict("records")
 
+
 def select_question(available, history, difficulty):
 
     if not available:
         return None
 
-    # Prefer concepts with lower accuracy.
     concept_accuracy = {}
 
     for item in history:
@@ -374,6 +421,7 @@ def select_question(available, history, difficulty):
         key=lambda q: abs(q["difficulty"] - difficulty)
     )
 
+
 def save_result(student_id, subject_id, answers):
 
     total = len(answers)
@@ -405,14 +453,18 @@ def save_result(student_id, subject_id, answers):
     )
     VALUES(?,?,?,?,?,?,?)
     """, (
-        student_id, subject_id,
-        score, total, accuracy,
+        student_id,
+        subject_id,
+        score,
+        total,
+        accuracy,
         json.dumps(concept_data),
         datetime.now().strftime("%Y-%m-%d %H:%M")
     ))
 
     conn.commit()
     conn.close()
+
 
 # ================= LOGIN PAGE =================
 
@@ -429,7 +481,9 @@ def auth_page():
     )
 
     login_tab, register_tab, admin_tab = st.tabs([
-        "Login", "Create Account", "Administrator"
+        "Login",
+        "Create Account",
+        "Administrator"
     ])
 
     with admin_tab:
@@ -440,6 +494,7 @@ def auth_page():
         st.subheader("Welcome back")
 
         email = st.text_input("Email", key="login_email")
+
         password = st.text_input(
             "Password",
             type="password",
@@ -462,7 +517,11 @@ def auth_page():
         st.subheader("Create your account")
 
         name = st.text_input("Full name", key="reg_name")
-        email = st.text_input("Email address", key="reg_email")
+
+        email = st.text_input(
+            "Email address",
+            key="reg_email"
+        )
 
         password = st.text_input(
             "Create password",
@@ -495,7 +554,10 @@ def auth_page():
             else:
 
                 success = register(
-                    name, email, password, role
+                    name,
+                    email,
+                    password,
+                    role
                 )
 
                 if success:
@@ -512,6 +574,7 @@ def auth_page():
 
                 else:
                     st.error("This email is already registered.")
+
 
 # ================= STUDENT DASHBOARD =================
 
@@ -579,7 +642,9 @@ def student_dashboard():
 
         if not question_list:
             st.warning("No approved questions are available.")
+
         else:
+
             st.session_state.assessment = {
                 "subject_id": subject_id,
                 "questions": question_list,
@@ -597,8 +662,13 @@ def student_dashboard():
         st.subheader("Previous assessments")
 
         st.dataframe(
-            history[["subject", "score", "total",
-                     "accuracy", "date"]],
+            history[[
+                "subject",
+                "score",
+                "total",
+                "accuracy",
+                "date"
+            ]],
             use_container_width=True
         )
 
@@ -607,6 +677,7 @@ def student_dashboard():
         st.line_chart(
             history.iloc[::-1].set_index("date")["accuracy"]
         )
+
 
 # ================= ASSESSMENT PAGE =================
 
@@ -621,7 +692,10 @@ def assessment_page():
 
         st.success("Assessment completed!")
 
-        score = sum(x["correct"] for x in data["answers"])
+        score = sum(
+            x["correct"] for x in data["answers"]
+        )
+
         total = len(data["answers"])
 
         st.metric("Your score", f"{score}/{total}")
@@ -629,9 +703,11 @@ def assessment_page():
         st.metric(
             "Accuracy",
             f"{score / total * 100:.1f}%"
+            if total else "0%"
         )
 
         if total:
+
             st.subheader("Concept performance")
 
             concept_data = {}
@@ -650,7 +726,10 @@ def assessment_page():
 
                 mastery = values[0] / values[1] * 100
 
-                st.write(f"**{concept}: {mastery:.1f}%**")
+                st.write(
+                    f"**{concept}: {mastery:.1f}%**"
+                )
+
                 st.progress(int(mastery))
 
         if st.button("Return to Dashboard"):
@@ -688,7 +767,10 @@ def assessment_page():
 
     st.subheader("Adaptive Assessment")
 
-    st.progress(len(data["answers"]) / min(10, len(data["questions"])))
+    st.progress(
+        len(data["answers"]) /
+        min(10, len(data["questions"]))
+    )
 
     st.caption(
         f"Question {len(data['answers']) + 1} | "
@@ -735,23 +817,33 @@ def assessment_page():
         data["used"].append(q["id"])
 
         if correct:
+
             data["difficulty"] = min(
-                3, data["difficulty"] + 1
+                3,
+                data["difficulty"] + 1
             )
-            st.success("Correct! " + q["explanation"])
+
+            st.success(
+                "Correct! " + str(q["explanation"])
+            )
 
         else:
+
             data["difficulty"] = max(
-                1, data["difficulty"] - 1
+                1,
+                data["difficulty"] - 1
             )
+
             st.error(
-                "Correct answer: " + q["answer"]
+                "Correct answer: " + str(q["answer"])
             )
+
             st.info(q["explanation"])
 
         data["current"] = None
 
         st.rerun()
+
 
 # ================= TEACHER DASHBOARD =================
 
@@ -760,7 +852,7 @@ def teacher_dashboard():
     user = st.session_state.user
 
     st.markdown(
-        f'<div class="main-title">Teacher Dashboard 👩‍🏫</div>',
+        '<div class="main-title">Teacher Dashboard 👩‍🏫</div>',
         unsafe_allow_html=True
     )
 
@@ -801,7 +893,10 @@ def teacher_dashboard():
 
         st.subheader("Available subjects")
 
-        st.dataframe(subjects, use_container_width=True)
+        st.dataframe(
+            subjects,
+            use_container_width=True
+        )
 
     # -------- SUBJECT MANAGEMENT --------
 
@@ -827,11 +922,15 @@ def teacher_dashboard():
                     description,
                     user["id"]
                 ):
+
                     st.success("Subject added successfully.")
                     st.rerun()
 
                 else:
                     st.error("Subject already exists.")
+
+            else:
+                st.error("Enter a subject name.")
 
         st.divider()
 
@@ -906,7 +1005,9 @@ def teacher_dashboard():
             )
 
             subject_id = int(
-                subjects[subjects["name"] == subject]["id"].iloc[0]
+                subjects[
+                    subjects["name"] == subject
+                ]["id"].iloc[0]
             )
 
             topic = st.text_input("Topic")
@@ -927,7 +1028,8 @@ def teacher_dashboard():
 
             answer = st.selectbox(
                 "Correct answer",
-                options if all(options) else ["Enter all options first"]
+                options if all(options)
+                else ["Enter all options first"]
             )
 
             explanation = st.text_area(
@@ -996,7 +1098,10 @@ def teacher_dashboard():
                 f"{df['accuracy'].mean():.1f}%"
             )
 
-            st.dataframe(df, use_container_width=True)
+            st.dataframe(
+                df,
+                use_container_width=True
+            )
 
             st.subheader("Performance by subject")
 
@@ -1012,9 +1117,15 @@ def teacher_dashboard():
             support = df[df["accuracy"] < 50]
 
             if not support.empty:
-                st.dataframe(support, use_container_width=True)
+                st.dataframe(
+                    support,
+                    use_container_width=True
+                )
             else:
-                st.success("No low-scoring assessments found.")
+                st.success(
+                    "No low-scoring assessments found."
+                )
+
 
 # ================= ADMIN APPROVAL =================
 
@@ -1022,7 +1133,6 @@ def admin_page():
 
     st.subheader("Teacher account approvals")
 
-    # Set this in Streamlit Cloud Secrets.
     try:
         admin_key = st.secrets.get("ADMIN_KEY", "")
     except FileNotFoundError:
@@ -1030,15 +1140,27 @@ def admin_page():
 
     entered = st.text_input(
         "Administrator key",
-        type="password"
+        type="password",
+        key="admin_key_input"
     )
 
     if not admin_key:
-        st.warning("Administrator key is not configured.")
+
+        st.warning(
+            "Administrator key is not configured."
+        )
+
         return
 
-    if not secrets.compare_digest(entered.encode(), admin_key.encode()):
-        st.info("Enter the administrator key to continue.")
+    if not secrets.compare_digest(
+        entered.encode(),
+        admin_key.encode()
+    ):
+
+        st.info(
+            "Enter the administrator key to continue."
+        )
+
         return
 
     conn = connect()
@@ -1052,6 +1174,7 @@ def admin_page():
     conn.close()
 
     if pending.empty:
+
         st.success("No pending teacher accounts.")
         return
 
@@ -1079,6 +1202,7 @@ def admin_page():
             st.success("Teacher approved.")
             st.rerun()
 
+
 # ================= MAIN =================
 
 if st.session_state.user is None:
@@ -1096,7 +1220,10 @@ else:
         st.write(user["name"])
         st.caption(user["role"])
 
-        if st.button("Logout", use_container_width=True):
+        if st.button(
+            "Logout",
+            use_container_width=True
+        ):
 
             st.session_state.user = None
             st.session_state.assessment = None
@@ -1110,7 +1237,6 @@ else:
             )
 
         else:
-
             page = "Dashboard"
 
     if user["role"] == "Student":
