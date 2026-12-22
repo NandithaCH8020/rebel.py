@@ -19,38 +19,148 @@ st.set_page_config(
 
 DB = "learning.db"
 
+STARTER_SUBJECTS = [
+    ("Mathematics", "Learn mathematical concepts and problem-solving."),
+    ("Science", "Explore scientific concepts and principles."),
+    ("Geography", "Learn about Earth, places, environments and people."),
+    ("Digital Logic", "Learn logic gates, Boolean algebra and digital circuits."),
+    ("Algebra", "Understand variables, equations and algebraic expressions."),
+    ("Geometry and Probability", "Explore shapes, measurements and probability.")
+]
 
 # ==================================================
-# DESIGN
+# WHITE BACKGROUND + BLACK TEXT DESIGN
 # ==================================================
 
 st.markdown("""
 <style>
-.stApp {
-    background: #F4F7FC;
+
+/* Main application */
+.stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"] {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
 }
+
+/* All general text */
+html, body, p, span, label, li,
+div, h1, h2, h3, h4, h5, h6,
+.stMarkdown, .stCaption {
+    color: #000000 !important;
+}
+
+/* Main headings */
 .main-title {
     font-size: 30px;
     font-weight: 750;
-    color: #142B4A;
+    color: #000000 !important;
 }
+
 .subtitle {
-    color: #64748B;
+    color: #000000 !important;
     font-size: 16px;
 }
-section[data-testid="stSidebar"] {
-    background: #EAF1FA;
+
+/* Sidebar */
+section[data-testid="stSidebar"],
+section[data-testid="stSidebar"] > div {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
 }
-.stButton button {
-    border-radius: 9px;
-    font-weight: 600;
+
+/* Input fields */
+.stTextInput input,
+.stTextArea textarea,
+.stNumberInput input,
+.stDateInput input {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+    border: 1px solid #777777 !important;
 }
+
+/* Dropdowns and selected values */
+.stSelectbox div,
+.stMultiSelect div,
+.stSelectSlider div {
+    color: #000000 !important;
+}
+
+/* Buttons */
+.stButton button,
+.stDownloadButton button,
+.stFormSubmitButton button {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+    border: 1px solid #000000 !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+}
+
+/* Button hover */
+.stButton button:hover,
+.stDownloadButton button:hover,
+.stFormSubmitButton button:hover {
+    background-color: #EEEEEE !important;
+    color: #000000 !important;
+    border: 1px solid #000000 !important;
+}
+
+/* Metrics */
 [data-testid="stMetric"] {
-    background: white;
+    background-color: #FFFFFF !important;
     padding: 16px;
     border-radius: 12px;
-    border: 1px solid #DCE5F0;
+    border: 1px solid #000000 !important;
 }
+
+[data-testid="stMetricLabel"],
+[data-testid="stMetricValue"],
+[data-testid="stMetricDelta"] {
+    color: #000000 !important;
+}
+
+/* Tables */
+[data-testid="stDataFrame"],
+[data-testid="stTable"] {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+}
+
+/* Tabs */
+button[data-baseweb="tab"] {
+    color: #000000 !important;
+}
+
+/* Radio buttons and checkboxes */
+.stRadio label,
+.stCheckbox label {
+    color: #000000 !important;
+}
+
+/* Expanders and containers */
+[data-testid="stExpander"],
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: #FFFFFF !important;
+    border-color: #777777 !important;
+}
+
+/* Alerts */
+[data-testid="stAlert"] {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+}
+
+/* Links */
+a {
+    color: #000000 !important;
+}
+
+/* Horizontal lines */
+hr {
+    border-color: #CCCCCC !important;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -120,7 +230,7 @@ def initialise():
     )
     """)
 
-    # DATABASE MIGRATION
+    # Migrate older results tables
     old_columns = {
         row[1] for row in
         c.execute("PRAGMA table_info(results)").fetchall()
@@ -142,7 +252,6 @@ def initialise():
                 f"ALTER TABLE results ADD COLUMN {column} {data_type}"
             )
 
-    # Recover student IDs from older database versions.
     if "student_id" not in old_columns:
 
         if "user_id" in old_columns:
@@ -163,6 +272,15 @@ def initialise():
             )
             WHERE student_id IS NULL
             """)
+
+    # Add starter subjects without creating duplicates
+    for name, description in STARTER_SUBJECTS:
+        c.execute("""
+        INSERT OR IGNORE INTO subjects(
+            name, description, active, created_by
+        )
+        VALUES (?, ?, 1, NULL)
+        """, (name, description))
 
     conn.commit()
     conn.close()
@@ -204,12 +322,27 @@ def verify_password(password, stored, salt):
 defaults = {
     "user": None,
     "assessment": None,
-    "page": "Dashboard"
+    "page": "Dashboard",
+    "test_started": False,
+    "selected_subject": None,
+    "student_nav": "Dashboard",
+    "teacher_nav": "Dashboard",
+    "pending_page": None
 }
 
 for key, value in defaults.items():
     if key not in st.session_state:
         st.session_state[key] = value
+
+# Process navigation requests before creating the sidebar radio
+if st.session_state.pending_page:
+    if st.session_state.user:
+        if st.session_state.user["role"] == "Student":
+            st.session_state.student_nav = st.session_state.pending_page
+        else:
+            st.session_state.teacher_nav = st.session_state.pending_page
+
+    st.session_state.pending_page = None
 
 
 # ==================================================
@@ -291,6 +424,8 @@ def get_subjects(active_only=True):
 
     if active_only:
         query += " WHERE active=1"
+
+    query += " ORDER BY name"
 
     df = pd.read_sql_query(query, conn)
     conn.close()
@@ -675,7 +810,7 @@ def student_dashboard():
                     key=f"start_{subject['id']}"
                 ):
                     st.session_state.selected_subject = int(subject["id"])
-                    st.session_state.page = "Take Test"
+                    st.session_state.pending_page = "Take Test"
                     st.rerun()
 
     st.divider()
@@ -790,12 +925,8 @@ def testing_page():
             "saved": False
         }
 
-        st.session_state.page = "Take Test"
         st.session_state.test_started = True
         st.rerun()
-
-    if st.session_state.get("test_started"):
-        run_assessment()
 
 
 def run_assessment():
@@ -849,7 +980,7 @@ def run_assessment():
 
             st.session_state.assessment = None
             st.session_state.test_started = False
-            st.session_state.page = "Dashboard"
+            st.session_state.pending_page = "Dashboard"
             st.rerun()
 
         return
@@ -980,14 +1111,13 @@ def progress_page():
     )
 
     c.metric(
-        "Highest Score",
+        "Highest Accuracy",
         f"{history['accuracy'].max():.1f}%"
     )
 
     st.subheader("Performance trend")
 
     chart = history.iloc[::-1].copy()
-
     chart["Attempt"] = range(1, len(chart) + 1)
 
     st.line_chart(
@@ -1050,7 +1180,6 @@ def learning_profile():
         mastery = values[0] / values[1] * 100
 
         st.write(f"**{concept}**")
-
         st.progress(int(mastery))
 
         st.caption(
@@ -1138,10 +1267,11 @@ def teacher_dashboard():
 
     st.subheader("Available subjects")
 
-    st.dataframe(
-        subjects[["name", "description", "active"]],
-        use_container_width=True
-    )
+    if not subjects.empty:
+        st.dataframe(
+            subjects[["name", "description", "active"]],
+            use_container_width=True
+        )
 
 
 # ==================================================
@@ -1164,11 +1294,7 @@ def subject_management():
         if not name.strip():
             st.error("Enter a subject name.")
 
-        elif add_subject(
-            name,
-            description,
-            user["id"]
-        ):
+        elif add_subject(name, description, user["id"]):
             st.success("Subject added.")
             st.rerun()
 
@@ -1202,12 +1328,10 @@ def subject_management():
             ):
 
                 conn = connect()
-
                 conn.execute(
                     "UPDATE subjects SET active=0 WHERE id=?",
                     (int(subject["id"]),)
                 )
-
                 conn.commit()
                 conn.close()
                 st.rerun()
@@ -1220,12 +1344,10 @@ def subject_management():
             ):
 
                 conn = connect()
-
                 conn.execute(
                     "UPDATE subjects SET active=1 WHERE id=?",
                     (int(subject["id"]),)
                 )
-
                 conn.commit()
                 conn.close()
                 st.rerun()
@@ -1270,7 +1392,6 @@ def question_bank():
     options = []
 
     for letter in ["A", "B", "C", "D"]:
-
         options.append(
             st.text_input(
                 f"Option {letter}",
@@ -1374,9 +1495,7 @@ def assessment_management():
 
         with st.expander(subject["name"]):
 
-            st.write(
-                f"Total questions: {len(questions)}"
-            )
+            st.write(f"Total questions: {len(questions)}")
 
             if questions:
 
@@ -1430,7 +1549,6 @@ def teacher_analytics():
     )
 
     st.subheader("Assessment records")
-
     st.dataframe(df, use_container_width=True)
 
     st.subheader("Subject performance")
@@ -1521,12 +1639,10 @@ def admin_page():
             ):
 
                 conn = connect()
-
                 conn.execute(
                     "UPDATE users SET approved=1 WHERE id=?",
                     (int(teacher["id"]),)
                 )
-
                 conn.commit()
                 conn.close()
 
@@ -1544,10 +1660,7 @@ def admin_page():
 
         conn.close()
 
-        st.dataframe(
-            users,
-            use_container_width=True
-        )
+        st.dataframe(users, use_container_width=True)
 
 
 # ==================================================
@@ -1581,7 +1694,8 @@ else:
                     "My Progress",
                     "Learning Profile",
                     "Test History"
-                ]
+                ],
+                key="student_nav"
             )
 
         else:
@@ -1595,7 +1709,8 @@ else:
                     "Assessment Management",
                     "Student Analytics",
                     "Administrator"
-                ]
+                ],
+                key="teacher_nav"
             )
 
         st.divider()
@@ -1605,6 +1720,8 @@ else:
             st.session_state.user = None
             st.session_state.assessment = None
             st.session_state.test_started = False
+            st.session_state.student_nav = "Dashboard"
+            st.session_state.teacher_nav = "Dashboard"
             st.rerun()
 
     # STUDENT PAGES
