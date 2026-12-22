@@ -1,4 +1,3 @@
-
 import streamlit as st
 import sqlite3
 import hashlib
@@ -21,75 +20,52 @@ DB = "learning.db"
 
 st.markdown("""
 <style>
-.stApp {
-    background-color: #F4F7FB;
-    color: #172B4D;
+/* Input placeholders */
+.stTextInput input::placeholder,
+.stTextArea textarea::placeholder {
+    color: #64748B !important;
+    opacity: 1 !important;
 }
 
-.main-title {
-    font-size: 32px;
-    font-weight: 800;
+/* Dropdowns */
+div[data-baseweb="select"] *,
+ul[data-baseweb="menu"] *,
+li[role="option"] {
     color: #142B4A !important;
 }
 
-.subtitle {
+/* Captions */
+.stCaption,
+[data-testid="stCaptionContainer"] p,
+small {
     color: #475569 !important;
-    font-size: 15px;
 }
 
-.stApp p,
-.stApp label,
-.stApp h1,
-.stApp h2,
-.stApp h3,
-.stMarkdown {
-    color: #172B4D !important;
-}
-
-.stTextInput input,
-.stTextArea textarea {
+/* Form labels */
+[data-testid="stWidgetLabel"] p {
     color: #142B4A !important;
+    font-weight: 600 !important;
+}
+
+/* Tables */
+[data-testid="stDataFrame"] {
     background-color: #FFFFFF !important;
 }
 
-.stSelectbox div[data-baseweb="select"] {
-    color: #142B4A !important;
-    background-color: #FFFFFF !important;
+/* Progress bar */
+.stProgress > div > div > div {
+    background-color: #1769AA !important;
 }
 
-.stRadio label {
-    color: #142B4A !important;
-}
-
-.stButton button {
-    background-color: #1769AA;
-    color: white !important;
-    border-radius: 8px;
-    font-weight: 600;
-}
-
-div[data-testid="stMetric"] {
-    background: white;
-    padding: 18px;
-    border-radius: 12px;
-    border: 1px solid #D5DFEA;
-}
-
-div[data-testid="stMetric"] label,
-div[data-testid="stMetric"] [data-testid="stMetricValue"] {
+/* Alerts */
+[data-testid="stAlert"] p {
     color: #142B4A !important;
 }
 
-section[data-testid="stSidebar"] {
-    background-color: #E8EFF8;
-}
-
-section[data-testid="stSidebar"] * {
-    color: #142B4A;
-}
-
-.stTabs [data-baseweb="tab"] {
-    color: #142B4A !important;
+/* Sidebar buttons */
+section[data-testid="stSidebar"] button {
+    background-color: #1769AA !important;
+    color: #FFFFFF !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -157,7 +133,8 @@ def initialise():
     )
     """)
 
-       # Database migration
+    # ================= DATABASE MIGRATION =================
+
     result_columns = {
         row[1] for row in c.execute(
             "PRAGMA table_info(results)"
@@ -165,6 +142,7 @@ def initialise():
     }
 
     if "student_id" not in result_columns:
+
         c.execute(
             "ALTER TABLE results ADD COLUMN student_id INTEGER"
         )
@@ -173,6 +151,19 @@ def initialise():
             c.execute("""
                 UPDATE results
                 SET student_id = user_id
+                WHERE student_id IS NULL
+            """)
+
+        elif "student_email" in result_columns:
+            c.execute("""
+                UPDATE results
+                SET student_id = (
+                    SELECT id
+                    FROM users
+                    WHERE lower(users.email) =
+                          lower(results.student_email)
+                    LIMIT 1
+                )
                 WHERE student_id IS NULL
             """)
 
@@ -437,9 +428,12 @@ def auth_page():
         unsafe_allow_html=True
     )
 
-    login_tab, register_tab = st.tabs([
-        "Login", "Create Account"
+    login_tab, register_tab, admin_tab = st.tabs([
+        "Login", "Create Account", "Administrator"
     ])
+
+    with admin_tab:
+        admin_page()
 
     with login_tab:
 
@@ -1029,7 +1023,10 @@ def admin_page():
     st.subheader("Teacher account approvals")
 
     # Set this in Streamlit Cloud Secrets.
-    admin_key = st.secrets.get("ADMIN_KEY", "")
+    try:
+        admin_key = st.secrets.get("ADMIN_KEY", "")
+    except FileNotFoundError:
+        admin_key = ""
 
     entered = st.text_input(
         "Administrator key",
@@ -1040,7 +1037,7 @@ def admin_page():
         st.warning("Administrator key is not configured.")
         return
 
-    if not secrets.compare_digest(entered, admin_key):
+    if not secrets.compare_digest(entered.encode(), admin_key.encode()):
         st.info("Enter the administrator key to continue.")
         return
 
