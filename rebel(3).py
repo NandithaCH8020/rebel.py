@@ -22,26 +22,74 @@ DB = "learning.db"
 st.markdown("""
 <style>
 .stApp {
-    background: #F4F7FB;
+    background-color: #F4F7FB;
+    color: #172B4D;
 }
+
 .main-title {
     font-size: 32px;
     font-weight: 800;
-    color: #142B4A;
+    color: #142B4A !important;
 }
+
 .subtitle {
-    color: #64748B;
+    color: #475569 !important;
     font-size: 15px;
 }
+
+.stApp p,
+.stApp label,
+.stApp h1,
+.stApp h2,
+.stApp h3,
+.stMarkdown {
+    color: #172B4D !important;
+}
+
+.stTextInput input,
+.stTextArea textarea {
+    color: #142B4A !important;
+    background-color: #FFFFFF !important;
+}
+
+.stSelectbox div[data-baseweb="select"] {
+    color: #142B4A !important;
+    background-color: #FFFFFF !important;
+}
+
+.stRadio label {
+    color: #142B4A !important;
+}
+
+.stButton button {
+    background-color: #1769AA;
+    color: white !important;
+    border-radius: 8px;
+    font-weight: 600;
+}
+
 div[data-testid="stMetric"] {
     background: white;
     padding: 18px;
     border-radius: 12px;
-    border: 1px solid #E2E8F0;
+    border: 1px solid #D5DFEA;
 }
-.stButton button {
-    border-radius: 8px;
-    font-weight: 600;
+
+div[data-testid="stMetric"] label,
+div[data-testid="stMetric"] [data-testid="stMetricValue"] {
+    color: #142B4A !important;
+}
+
+section[data-testid="stSidebar"] {
+    background-color: #E8EFF8;
+}
+
+section[data-testid="stSidebar"] * {
+    color: #142B4A;
+}
+
+.stTabs [data-baseweb="tab"] {
+    color: #142B4A !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -108,6 +156,25 @@ def initialise():
         date TEXT
     )
     """)
+
+       # Database migration
+    result_columns = {
+        row[1] for row in c.execute(
+            "PRAGMA table_info(results)"
+        ).fetchall()
+    }
+
+    if "student_id" not in result_columns:
+        c.execute(
+            "ALTER TABLE results ADD COLUMN student_id INTEGER"
+        )
+
+        if "user_id" in result_columns:
+            c.execute("""
+                UPDATE results
+                SET student_id = user_id
+                WHERE student_id IS NULL
+            """)
 
     conn.commit()
     conn.close()
