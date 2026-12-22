@@ -3,3 +3,7 @@ streamlit
 pandas
 matplotlib
 fastapi
+streamlit>=1.36.0
+pandas>=2.0.0
+google-genai>=1.0.0
+
